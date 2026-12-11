@@ -186,6 +186,14 @@ export async function deleteProjectDocument(
   );
 }
 
+export async function resetProjectData(projectId: string): Promise<void> {
+  await request(`/api/v1/projects/${projectId}/data`, { method: "DELETE" });
+}
+
+export async function resetOrganizationData(organizationId: string): Promise<void> {
+  await request(`/api/v1/organizations/${organizationId}/data`, { method: "DELETE" });
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await request(path, init);
   return (await response.json()) as T;

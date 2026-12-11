@@ -124,6 +124,17 @@ class FakeProjectDocumentService:
     def __init__(self) -> None:
         self.uploads: list[ProjectDocumentUpload] = []
         self.deleted_document_ids: list[UUID] = []
+        self.reset_project_ids: list[UUID] = []
+        self.reset_organization_ids: list[UUID] = []
+
+    async def reset_project_data(self, context: ProjectAccessContext) -> None:
+        self.reset_project_ids.append(context.project.id)
+
+    async def reset_organization_data(
+        self,
+        context: OrganizationAccessContext,
+    ) -> None:
+        self.reset_organization_ids.append(context.organization.id)
 
     async def upload_project_library_document(
         self,
@@ -329,6 +340,32 @@ def test_project_library_document_routes(monkeypatch) -> None:
     assert download_response.content == b"project content"
     assert delete_response.status_code == 204
     assert service.deleted_document_ids == [DOCUMENT_ID]
+
+
+def test_project_and_workspace_reset_routes_delegate_to_service(monkeypatch) -> None:
+    app = create_isolated_app(monkeypatch)
+    service = FakeProjectDocumentService()
+
+    from rastin_ai.api import dependencies
+
+    app.dependency_overrides[dependencies.get_project_document_service] = (
+        lambda: service
+    )
+    app.dependency_overrides[dependencies.get_project_access_context] = _project_context
+    app.dependency_overrides[dependencies.get_organization_access_context] = (
+        _organization_context
+    )
+
+    with TestClient(app) as client:
+        project_response = client.delete(f"/api/v1/projects/{PROJECT_ID}/data")
+        workspace_response = client.delete(
+            f"/api/v1/organizations/{ORGANIZATION_ID}/data"
+        )
+
+    assert project_response.status_code == 204
+    assert workspace_response.status_code == 204
+    assert service.reset_project_ids == [PROJECT_ID]
+    assert service.reset_organization_ids == [ORGANIZATION_ID]
 
 
 def test_project_access_failure_is_non_disclosing(monkeypatch) -> None:

@@ -1,13 +1,8 @@
-"""File guide.
+"""Read uploaded files, index their text, and save the result status.
 
-- Use: Runs synchronous document ingestion after upload persistence.
-- Usage: Import DocumentIngestionService and SynchronousDocumentIngestionService
-  from rastin_ai.services.document_ingestion.
-- Duties: Reads stored files, selects the existing loader/indexer path, and
-  updates document lifecycle status.
-- Depends on: Project modules: rastin_ai.database.enums,
-  rastin_ai.rag, rastin_ai.repositories.documents, and
-  rastin_ai.storage.base.
+The upload service stores the file and its database row first. This service then
+reads those stored bytes, passes a temporary file to the shared RAG loader and
+indexer, and updates the row to indexed or failed.
 """
 
 import logging
@@ -60,7 +55,7 @@ class DocumentIngestionService(Protocol):
 
 
 class SynchronousDocumentIngestionService:
-    """Index uploaded documents in-process for the MVP runtime."""
+    """Index one stored upload before returning to the caller."""
 
     def __init__(
         self,
@@ -86,6 +81,7 @@ class SynchronousDocumentIngestionService:
                 "previous_status": document.status,
             },
         ) as observation:
+            # Mark the row first so callers can see that indexing has started.
             processing_record = await self._document_repository.update_status(
                 document.document_id,
                 DocumentStatus.PROCESSING,
@@ -106,6 +102,8 @@ class SynchronousDocumentIngestionService:
                     "extension": document.normalized_extension,
                 },
             ) as observation:
+                # The loader reads paths, so the stored bytes are written below
+                # to a short-lived file before the indexer uses them.
                 content = self._storage_provider.open(document.storage_key)
                 safe_update_observation(
                     observation,
@@ -136,6 +134,7 @@ class SynchronousDocumentIngestionService:
                     },
                 )
         except Exception as exc:
+            # Keep the uploaded file and save a safe failure state for the UI.
             code, message = _failure_details(exc)
             logger.info(
                 "Document indexing failed",

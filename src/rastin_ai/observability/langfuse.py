@@ -1,12 +1,8 @@
-"""File guide.
+"""Send optional, cleaned-up traces to Langfuse.
 
-- Use: Provides optional Langfuse-backed observability helpers.
-- Usage: Call observed_* context managers around workflow, generation, and tool
-  boundaries.
-- Duties: Lazily configures Langfuse, injects LangChain callbacks, redacts traced
-  payloads, and shuts telemetry down safely.
-- Depends on: Standard library plus optional Langfuse SDK. Project module:
-  rastin_ai.core.config.
+The agent graph and services use the ``observed_*`` helpers around their work.
+These helpers clean their own trace data and keep Langfuse errors from
+interrupting the main request. Callback setup is also handled here.
 """
 
 import logging
@@ -22,11 +18,13 @@ from rastin_ai.core.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
+# These limits keep each trace small and stop deeply nested data from growing.
 MAX_OBSERVED_STRING_LENGTH = 2_000
 MAX_OBSERVED_SEQUENCE_ITEMS = 20
 MAX_OBSERVED_MAPPING_ITEMS = 50
 MAX_OBSERVED_DEPTH = 5
 
+# Hide fields whose names or values look like secrets or local file details.
 SENSITIVE_KEY_PARTS = (
     "api_key",
     "authorization",
@@ -51,6 +49,7 @@ SECRET_PATTERNS = (
 )
 
 
+# These helpers keep Langfuse optional during app start and shutdown.
 def is_observability_enabled(settings: Settings | None = None) -> bool:
     """Return whether Langfuse tracing should be active for this process."""
     resolved = _resolve_settings(settings)
@@ -105,6 +104,7 @@ def shutdown_observability(settings: Settings | None = None) -> None:
             )
 
 
+# These helpers pass Langfuse callbacks into LangGraph and its LangChain steps.
 def get_langchain_callbacks(settings: Settings | None = None) -> list[Any]:
     """Return callback handlers for LangChain/LangGraph invocations."""
     if not is_observability_enabled(settings):
@@ -144,6 +144,7 @@ def with_langgraph_callbacks(
     return merged_config
 
 
+# These context managers record workflows, model calls, spans, and tool calls.
 @contextmanager
 def observed_workflow(
     *,
@@ -265,6 +266,7 @@ def trace_id_from_observation(observation: Any) -> str | None:
     return None
 
 
+# The observed_* helpers clean their inputs here before sending them to Langfuse.
 def sanitize_for_observability(value: Any, *, _depth: int = 0) -> Any:
     """Return a bounded, JSON-friendly representation for telemetry."""
     if _depth >= MAX_OBSERVED_DEPTH:
@@ -344,6 +346,7 @@ def _safe_current_observation(
     metadata: Any = None,
     model: str | None = None,
 ) -> Iterator[Any]:
+    """Use Langfuse when ready; otherwise return a no-op observation."""
     client = _get_langfuse_client(settings)
     if client is None:
         yield _NoopObservation()
@@ -398,6 +401,7 @@ def _propagated_attributes(
     session_id: str | None,
     user_id: str | None,
 ) -> Iterator[None]:
+    """Attach the current user, session, and metadata to child traces."""
     if not is_observability_enabled(settings):
         yield
         return

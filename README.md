@@ -200,6 +200,8 @@ Then start the web client in a second terminal:
 cd apps/web
 bun install
 bun run dev
+
+http://localhost:5173/
 ```
 
 Open:
@@ -308,6 +310,19 @@ and see a quiet **View only** message. The client uses the existing
 organization/project-scoped API routes and remembers valid selections in browser
 localStorage.
 
+Project admins can reset all chats and files in the selected project. Workspace
+owners can reset all project chats and files in their workspace. The backend
+enforces these roles and the web client asks for confirmation before either
+permanent reset. The same operation is available from the CLI with an exact
+scope confirmation:
+
+```bash
+uv run python -m rastin_ai.data_reset --project-id <PROJECT_UUID> --confirm "RESET PROJECT <PROJECT_UUID>"
+uv run python -m rastin_ai.data_reset --organization-id <WORKSPACE_UUID> --confirm "RESET WORKSPACE <WORKSPACE_UUID>"
+```
+
+The CLI uses the configured database, object storage, and Qdrant settings.
+
 Light and dark themes follow the system preference. Figtree and the transparent
 lion mark are served from `apps/web/public/assets`, without runtime requests to
 Google Fonts. Mobile navigation, visible keyboard focus, reduced motion, and
@@ -373,6 +388,11 @@ use standards-based OIDC JWT validation.
 | `GET` | `/api/v1/sessions/{session_id}` | Fetch one session with ordered messages |
 | `GET` | `/api/v1/workflows` | List recent workflow runs |
 | `GET` | `/api/v1/workflows/{workflow_id}` | Inspect workflow execution status |
+
+Project data can be reset with `DELETE /api/v1/projects/{project_id}/data`
+(project admins) or `DELETE /api/v1/organizations/{organization_id}/data`
+(workspace owners). These routes permanently remove chats, chat attachments,
+library files, stored bytes, and indexed chunks within the requested scope.
 
 Example document upload:
 

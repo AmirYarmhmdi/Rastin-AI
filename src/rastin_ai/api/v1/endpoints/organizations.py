@@ -2,11 +2,12 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 
 from rastin_ai.api.dependencies import (
     get_organization_access_context,
     get_organization_service,
+    get_project_document_service,
     get_project_service,
 )
 from rastin_ai.schemas.organizations import (
@@ -28,9 +29,29 @@ from rastin_ai.services.organizations import (
     OrganizationMemberInput,
     OrganizationService,
 )
+from rastin_ai.services.project_documents import ProjectDocumentService
 from rastin_ai.services.projects import ProjectInput, ProjectService, ProjectView
 
 router = APIRouter(prefix="/organizations")
+
+
+@router.delete(
+    "/{organization_id}/data",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Reset all project chats and files in a workspace",
+)
+async def reset_organization_data(
+    context: Annotated[
+        OrganizationAccessContext,
+        Depends(get_organization_access_context),
+    ],
+    document_service: Annotated[
+        ProjectDocumentService,
+        Depends(get_project_document_service),
+    ],
+) -> Response:
+    await document_service.reset_organization_data(context)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

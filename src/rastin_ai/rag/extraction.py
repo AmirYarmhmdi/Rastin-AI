@@ -1,13 +1,8 @@
-"""File guide.
+"""Read supported files and split their text into source-labeled documents.
 
-- Use: Provides one deterministic document-content extraction boundary for RAG.
-- Usage: Import DefaultDocumentExtractor, ExtractionResult, and
-  SharedDocumentLoader from rastin_ai.rag.extraction.
-- Duties: Converts supported file formats from paths or bytes into RAG Document
-  segments with source-location metadata and safe structured errors.
-- Depends on: External packages: hashlib, json, pathlib, tempfile.
-  Project modules: rastin_ai.rag.exceptions, rastin_ai.rag.models, and
-  rastin_ai.skills.document_processing readers.
+The document ingestion service uses ``SharedDocumentLoader`` to connect this
+extractor to the RAG indexer. Format-specific readers do the file parsing; this
+module gives their results one shared shape for chunking and search.
 """
 
 from __future__ import annotations
@@ -120,7 +115,7 @@ class DocumentExtractionError(DocumentLoadError):
 
 
 class DefaultDocumentExtractor:
-    """Extract all public upload formats through one deterministic boundary."""
+    """Use the matching reader and return the same document shape for each file."""
 
     def extract_path(
         self,
@@ -145,6 +140,7 @@ class DefaultDocumentExtractor:
             source_id=source_id,
         )
 
+        # Send each format to its reader, then keep the shared Document result.
         try:
             if extension in {".txt", ".md"}:
                 documents = self._extract_text(normalized_path, base_metadata)
@@ -206,6 +202,7 @@ class DefaultDocumentExtractor:
         source: str | None = None,
     ) -> ExtractionResult:
         extension = Path(filename).suffix.lower()
+        # The format readers accept paths, so bytes are placed in a temp file.
         with tempfile.TemporaryDirectory(prefix="rastin_ai-extract-") as directory:
             path = Path(directory) / f"source{extension}"
             path.write_bytes(content)
@@ -229,6 +226,7 @@ class DefaultDocumentExtractor:
                 format=result.format,
             )
 
+    # Text keeps line numbers, while PDFs keep page numbers for source links.
     def _extract_text(
         self,
         path: Path,
@@ -294,6 +292,7 @@ class DefaultDocumentExtractor:
             )
         return documents
 
+    # Structured readers keep row, JSON path, paragraph, or sheet locations.
     def _extract_csv(
         self,
         path: Path,
@@ -429,7 +428,7 @@ class DefaultDocumentExtractor:
 
 
 class SharedDocumentLoader:
-    """DocumentLoader adapter over the shared extractor."""
+    """Adapt this extractor to the loader interface used by the RAG indexer."""
 
     def __init__(
         self,
@@ -492,6 +491,7 @@ def _tabular_documents(
     row_offset: int,
     group_offset: int = 0,
 ) -> list[Document]:
+    """Group table rows and keep their original row ranges in metadata."""
     documents = []
     non_empty_rows = [
         (row_index, row)
@@ -543,6 +543,7 @@ def _json_documents(
     base_metadata: Metadata,
     group_offset: int = 0,
 ) -> list[Document]:
+    """Walk JSON values and keep each part's path so it can be traced to source."""
     if _json_is_scalar(value):
         return [
             _json_document(
@@ -654,6 +655,7 @@ def _stable_document_id(
     group_index: int,
     text: str,
 ) -> str:
+    """Give the same text at the same source location the same ID."""
     digest = hashlib.sha256(
         f"{source}:{location}:{group_index}:{text}".encode()
     ).hexdigest()

@@ -30,6 +30,7 @@ from rastin_ai.services.authorization import (
     PROJECT_PERMISSION_DOCUMENTS_UPLOAD,
     PROJECT_PERMISSION_READ,
     AuthorizationService,
+    OrganizationAccessContext,
     ProjectAccessContext,
 )
 from rastin_ai.services.document_ingestion import _failure_details, _loader_for
@@ -118,6 +119,15 @@ class ProjectDocumentService(Protocol):
         document_id: UUID,
     ) -> None:
         """Delete one scoped project-library document."""
+
+    async def reset_project_data(self, context: ProjectAccessContext) -> None:
+        """Delete all project chats, attachments, and library files."""
+
+    async def reset_organization_data(
+        self,
+        context: OrganizationAccessContext,
+    ) -> None:
+        """Delete project chats, attachments, and library files in a workspace."""
 
     async def upload_chat_attachment_document(
         self,
@@ -294,6 +304,34 @@ class StoredProjectDocumentService:
         )
         if not removed:
             raise ProjectDocumentNotFoundError(document_id)
+
+    async def reset_project_data(self, context: ProjectAccessContext) -> None:
+        self._authorization_service.require_project_admin(context)
+        await self._delete_scoped_data(
+            organization_id=context.organization.id,
+            project_id=context.project.id,
+        )
+
+    async def reset_organization_data(
+        self,
+        context: OrganizationAccessContext,
+    ) -> None:
+        self._authorization_service.require_organization_owner(context)
+        await self._delete_scoped_data(organization_id=context.organization.id)
+
+    async def _delete_scoped_data(
+        self,
+        *,
+        organization_id: UUID,
+        project_id: UUID | None = None,
+    ) -> None:
+        await reset_scoped_data(
+            repository=self._project_document_repository,
+            storage_provider=self._storage_provider,
+            vector_store=self._vector_store_factory(),
+            organization_id=organization_id,
+            project_id=project_id,
+        )
 
     async def upload_chat_attachment_document(
         self,
@@ -480,6 +518,36 @@ def _validate_extension(filename: str) -> str:
             extension=extension or None,
         )
     return extension
+
+
+async def reset_scoped_data(
+    *,
+    repository: ProjectDocumentRepository,
+    storage_provider: StorageProvider,
+    vector_store: VectorStore,
+    organization_id: UUID,
+    project_id: UUID | None = None,
+) -> None:
+    """Remove indexed file objects, stored bytes, and scoped database records."""
+    records = await repository.list_reset_documents(
+        organization_id=organization_id,
+        project_id=project_id,
+    )
+    for record in records:
+        vector_store.delete(
+            document_id=str(record.document_id),
+            filters={
+                "organization_id": str(record.organization_id),
+                "project_id": str(record.project_id),
+                "document_scope": record.document_scope,
+            },
+        )
+        storage_provider.delete(record.storage_key)
+
+    await repository.delete_project_data(
+        organization_id=organization_id,
+        project_id=project_id,
+    )
 
 
 def _validate_size(

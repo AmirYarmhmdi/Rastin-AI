@@ -40,6 +40,12 @@ details appear when returned by the backend.
 Chat attachments remain separate from the shared library. Escape closes the
 drawer and returns focus to Files; Tab stays within the open modal.
 
+Project admins can reset one project; workspace owners can reset every project
+in the selected workspace. Each action permanently removes chats, chat
+attachments, library files, stored file bytes, and indexed chunks after a browser
+confirmation. The workspace reset action is visible to members, but the backend
+rejects it unless the current user owns the workspace.
+
 | Effective project access | Private chats | Library upload | Library download | Library delete |
 | --- | --- | --- | --- | --- |
 | ADMIN, including workspace OWNER | Yes | Yes | Yes | Yes |
@@ -65,6 +71,7 @@ lion mark extracted from `docs/images/rastin-ai-logo.png`. The visual mockup in
 | User message and multiple attachments | React UI and `src/api.ts` | Multipart request to the selected project's chat session. |
 | Chat history and message responses | React UI | Messages, statuses, returned citations/sources, and latest workflow details. |
 | Project library files | React UI and `src/api.ts` | Upload, metadata, refresh, download, and permission-dependent delete. |
+| Project/workspace reset | React UI, `src/api.ts`, and scoped DELETE routes | Permanently remove chats and all project files within the selected scope. |
 | Build/test commands | Vite, TypeScript, Vitest | Static frontend bundle or test report. |
 
 ## Useful Commands

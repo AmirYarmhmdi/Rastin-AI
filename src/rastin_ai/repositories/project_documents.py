@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,9 +14,14 @@ from rastin_ai.database.enums import (
     DocumentStatus,
     FileStorageStatus,
 )
+from rastin_ai.database.models.conversation_message import ConversationMessage
+from rastin_ai.database.models.conversation_message_document import (
+    ConversationMessageDocument,
+)
 from rastin_ai.database.models.conversation_session import ConversationSession
 from rastin_ai.database.models.document import Document
 from rastin_ai.database.models.file_metadata import FileMetadata
+from rastin_ai.database.models.workflow_execution import WorkflowExecution
 from rastin_ai.repositories.organizations import RepositoryConflictError
 
 
@@ -101,6 +106,22 @@ class ProjectDocumentRepository(Protocol):
         project_id: UUID,
     ) -> list[ProjectDocumentRecord]:
         """List project-library documents within one project."""
+
+    async def list_reset_documents(
+        self,
+        *,
+        organization_id: UUID,
+        project_id: UUID | None = None,
+    ) -> list[ProjectDocumentRecord]:
+        """List stored project files and chat attachments for a reset."""
+
+    async def delete_project_data(
+        self,
+        *,
+        organization_id: UUID,
+        project_id: UUID | None = None,
+    ) -> None:
+        """Delete project chats, workflow records, and document metadata."""
 
     async def get_project_library_document(
         self,
@@ -188,6 +209,87 @@ class SQLAlchemyProjectDocumentRepository:
             _to_project_document_record(document, metadata)
             for document, metadata in result.all()
         ]
+
+    async def list_reset_documents(
+        self,
+        *,
+        organization_id: UUID,
+        project_id: UUID | None = None,
+    ) -> list[ProjectDocumentRecord]:
+        query = _project_document_select().where(
+            Document.organization_id == organization_id,
+            Document.document_scope.in_(
+                (
+                    DocumentScope.PROJECT_LIBRARY.value,
+                    DocumentScope.CHAT_ATTACHMENT.value,
+                )
+            ),
+        )
+        if project_id is not None:
+            query = query.where(Document.project_id == project_id)
+        result = await self._session.execute(query)
+        return [
+            _to_project_document_record(document, metadata)
+            for document, metadata in result.all()
+        ]
+
+    async def delete_project_data(
+        self,
+        *,
+        organization_id: UUID,
+        project_id: UUID | None = None,
+    ) -> None:
+        session_ids = select(ConversationSession.id).where(
+            ConversationSession.organization_id == organization_id
+        )
+        document_ids = select(Document.id).where(
+            Document.organization_id == organization_id
+        )
+        if project_id is not None:
+            session_ids = session_ids.where(
+                ConversationSession.project_id == project_id
+            )
+            document_ids = document_ids.where(Document.project_id == project_id)
+
+        message_ids = select(ConversationMessage.id).where(
+            ConversationMessage.session_id.in_(session_ids)
+        )
+        try:
+            await self._session.execute(
+                delete(ConversationMessageDocument).where(
+                    ConversationMessageDocument.message_id.in_(message_ids)
+                )
+            )
+            await self._session.execute(
+                delete(ConversationMessage).where(
+                    ConversationMessage.session_id.in_(session_ids)
+                )
+            )
+            await self._session.execute(
+                delete(WorkflowExecution).where(
+                    WorkflowExecution.session_id.in_(session_ids)
+                )
+            )
+            await self._session.execute(
+                delete(ConversationMessageDocument).where(
+                    ConversationMessageDocument.document_id.in_(document_ids)
+                )
+            )
+            await self._session.execute(
+                delete(FileMetadata).where(FileMetadata.document_id.in_(document_ids))
+            )
+            await self._session.execute(
+                delete(Document).where(Document.id.in_(document_ids))
+            )
+            await self._session.execute(
+                delete(ConversationSession).where(
+                    ConversationSession.id.in_(session_ids)
+                )
+            )
+            await self._session.commit()
+        except Exception:
+            await self._session.rollback()
+            raise
 
     async def get_project_library_document(
         self,

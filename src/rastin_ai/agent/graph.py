@@ -1,11 +1,8 @@
-"""File guide.
+"""Build the agent flow and add optional tracing around each run.
 
-- Use: Builds the LangGraph workflow for deterministic plan execution.
-- Usage: Import create_agent_graph from rastin_ai.agent.graph.
-- Duties: Wires planner, deterministic plan execution, and response generation.
-- Depends on: External packages: langgraph. Project modules:
-  rastin_ai.agent.nodes, rastin_ai.agent.state, and
-  rastin_ai.observability.
+The planner makes a plan, the executor runs its steps, and the response node
+turns the results into an answer. ``ObservableAgentGraph`` sends each run through
+Langfuse helpers without changing the graph's result.
 """
 
 from typing import Any
@@ -37,6 +34,7 @@ def create_agent_graph(
     response_generator: ResponseGenerator | None = None,
     settings: Settings | None = None,
 ):
+    """Connect the planner, plan executor, and answer writer into one graph."""
     builder = StateGraph(AgentState)
     resolved_planner = planner or OpenAIPlanner()
     # Keep the legacy selector parameter for compatibility, but do not place it on
@@ -52,6 +50,7 @@ def create_agent_graph(
         create_response_generation_node(resolved_response_generator),
     )
 
+    # Keep one clear path: make a plan, run it, then write the answer.
     builder.add_edge(START, "planner")
     builder.add_edge("planner", "execute_plan")
     builder.add_edge("execute_plan", "response_generation")
@@ -61,7 +60,7 @@ def create_agent_graph(
 
 
 class ObservableAgentGraph:
-    """Thin wrapper that adds trace config at the graph invocation boundary."""
+    """Add tracing at the graph boundary, then pass calls to LangGraph."""
 
     def __init__(self, graph: Any, *, settings: Settings | None = None) -> None:
         self._graph = graph

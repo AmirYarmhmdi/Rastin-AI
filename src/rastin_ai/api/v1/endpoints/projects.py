@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Response, status
 
 from rastin_ai.api.dependencies import (
     get_project_access_context,
+    get_project_document_service,
     get_project_service,
 )
 from rastin_ai.schemas.projects import (
@@ -16,6 +17,7 @@ from rastin_ai.schemas.projects import (
     ProjectResponse,
 )
 from rastin_ai.services.authorization import ProjectAccessContext
+from rastin_ai.services.project_documents import ProjectDocumentService
 from rastin_ai.services.projects import (
     ProjectMemberInput,
     ProjectService,
@@ -23,6 +25,22 @@ from rastin_ai.services.projects import (
 )
 
 router = APIRouter(prefix="/projects")
+
+
+@router.delete(
+    "/{project_id}/data",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Reset project chats and files",
+)
+async def reset_project_data(
+    context: Annotated[ProjectAccessContext, Depends(get_project_access_context)],
+    document_service: Annotated[
+        ProjectDocumentService,
+        Depends(get_project_document_service),
+    ],
+) -> Response:
+    await document_service.reset_project_data(context)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

@@ -12,6 +12,8 @@ import {
   listProjects,
   listProjectSessions,
   renameProjectSession,
+  resetOrganizationData,
+  resetProjectData,
   submitProjectMessage,
   uploadProjectDocument
 } from "./api";
@@ -59,11 +61,13 @@ function App() {
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [isCreatingSession, setIsCreatingSession] = useState(false);
   const [isSubmittingMessage, setIsSubmittingMessage] = useState(false);
+  const [isResettingData, setIsResettingData] = useState(false);
   const [isUploadingLibrary, setIsUploadingLibrary] = useState(false);
   const [appError, setAppError] = useState<string | null>(null);
   const [projectError, setProjectError] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
   const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
   const [isSwitcherOpen, setIsSwitcherOpen] = useState(false);
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
   const [creationScreen, setCreationScreen] = useState<"organization" | "project" | null>(null);
@@ -538,6 +542,46 @@ function App() {
     }
   }
 
+  async function handleResetProjectData() {
+    if (!selectedProject || isResettingData) return;
+    if (!window.confirm(`Permanently delete all chats and files in ${selectedProject.name} for every project member?`)) return;
+    setIsResettingData(true);
+    setResetError(null);
+    try {
+      await resetProjectData(selectedProject.id);
+      setSessions([]);
+      setLibraryDocuments([]);
+      setSessionDetail(null);
+      setSelectedSessionId(null);
+      setLastSubmission(null);
+      window.localStorage.removeItem(SESSION_SELECTION_KEY);
+    } catch (caught) {
+      setResetError(errorMessage(caught));
+    } finally {
+      setIsResettingData(false);
+    }
+  }
+
+  async function handleResetOrganizationData() {
+    if (!selectedOrganization || isResettingData) return;
+    if (!window.confirm(`Permanently delete all chats and files in every project in ${selectedOrganization.name} for every member? Only the workspace owner can do this.`)) return;
+    setIsResettingData(true);
+    setResetError(null);
+    try {
+      await resetOrganizationData(selectedOrganization.id);
+      setSessions([]);
+      setLibraryDocuments([]);
+      setSessionDetail(null);
+      setSelectedSessionId(null);
+      setLastSubmission(null);
+      window.localStorage.removeItem(SESSION_SELECTION_KEY);
+    } catch (caught) {
+      setResetError(errorMessage(caught));
+    } finally {
+      setIsResettingData(false);
+    }
+  }
+
   async function handleRenameSession(sessionId: string, title: string) {
     if (!selectedProject || !canChat) throw new Error("Choose a project where you can chat.");
     const saved = await renameProjectSession(selectedProject.id, sessionId, title);
@@ -701,12 +745,30 @@ function App() {
               Files · {libraryDocuments.length}
             </button>
           ) : null}
+          {selectedProject || selectedOrganization ? (
+            <details className="projectContext resetMenu">
+              <summary>Reset data</summary>
+              <div className="projectContextContent">
+                {selectedProject?.effective_role === "ADMIN" ? (
+                  <button type="button" disabled={isResettingData} onClick={() => void handleResetProjectData()}>
+                    Reset project data
+                  </button>
+                ) : null}
+                {selectedOrganization ? (
+                  <button type="button" disabled={isResettingData} onClick={() => void handleResetOrganizationData()}>
+                    Reset workspace data · owner only
+                  </button>
+                ) : null}
+              </div>
+            </details>
+          ) : null}
         </header>
 
         <div className="contentGrid">
           <section className={`chatSurface${activeCreationScreen ? " setupSurface" : ""}`} aria-label="Selected private chat">
             <ErrorStack errors={[
               { message: appError, action: creationScreen === "organization" ? "Your workspace name is kept. Try Continue again, or ask your workspace owner for help." : "Reload this page to retry loading your workspaces." },
+              { message: resetError, action: "Check your permissions and retry. A failed reset can be retried to finish cleanup." },
               { message: projectError, action: creationScreen === "project" ? "Your project details are kept. Try Continue again, or ask your workspace owner if access is denied." : "Choose a workspace again, or reload this page to retry loading its projects." },
               { message: chatError, action: "Try your chat action again. Your unsent text and selected attachments are kept here." }
             ]} />

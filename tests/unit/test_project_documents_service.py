@@ -27,6 +27,7 @@ from rastin_ai.security.auth import AuthenticatedPrincipal
 from rastin_ai.services.authorization import (
     AuthorizationForbiddenError,
     AuthorizationService,
+    OrganizationAccessContext,
     ProjectAccessContext,
 )
 from rastin_ai.services.project_documents import (
@@ -70,6 +71,7 @@ class FakeProjectDocumentRepository:
         self.created: list[ProjectDocumentCreate] = []
         self.records: dict[UUID, ProjectDocumentRecord] = {}
         self.deleted: list[UUID] = []
+        self.reset_scopes: list[tuple[UUID, UUID | None]] = []
 
     async def create_project_library_document(
         self,
@@ -106,6 +108,33 @@ class FakeProjectDocumentRepository:
             and record.project_id == project_id
             and record.document_scope == DocumentScope.PROJECT_LIBRARY.value
         ]
+
+    async def list_reset_documents(
+        self,
+        *,
+        organization_id: UUID,
+        project_id: UUID | None = None,
+    ) -> list[ProjectDocumentRecord]:
+        return [
+            record
+            for record in self.records.values()
+            if record.organization_id == organization_id
+            and (project_id is None or record.project_id == project_id)
+        ]
+
+    async def delete_project_data(
+        self,
+        *,
+        organization_id: UUID,
+        project_id: UUID | None = None,
+    ) -> None:
+        self.reset_scopes.append((organization_id, project_id))
+        self.records = {
+            document_id: record
+            for document_id, record in self.records.items()
+            if record.organization_id != organization_id
+            or (project_id is not None and record.project_id != project_id)
+        }
 
     async def get_project_library_document(
         self,
@@ -301,6 +330,71 @@ def test_project_library_delete_uses_project_scoped_vector_filter() -> None:
     ]
     assert storage.deleted == ["project-key"]
     assert repository.deleted == [DOCUMENT_ID]
+
+
+def test_project_reset_removes_library_files_and_chat_attachments() -> None:
+    storage = FakeStorageProvider()
+    repository = FakeProjectDocumentRepository()
+    vector_store = FakeVectorStore()
+    service = _service(
+        storage=storage,
+        repository=repository,
+        vector_store=vector_store,
+    )
+    attachment_id = UUID("66666666-6666-4666-8666-666666666666")
+    for document_id, scope, key in (
+        (DOCUMENT_ID, DocumentScope.PROJECT_LIBRARY, "library-key"),
+        (attachment_id, DocumentScope.CHAT_ATTACHMENT, "attachment-key"),
+    ):
+        storage.save(key, b"content")
+        repository.records[document_id] = _project_document_record(
+            document_id=document_id,
+            file_metadata_id=document_id,
+            storage_key=key,
+            document_scope=scope,
+        )
+
+    asyncio.run(service.reset_project_data(_context()))
+
+    assert storage.deleted == ["library-key", "attachment-key"]
+    assert [entry["filters"]["document_scope"] for entry in vector_store.deletes] == [
+        "PROJECT_LIBRARY",
+        "CHAT_ATTACHMENT",
+    ]
+    assert repository.reset_scopes == [(ORGANIZATION_ID, PROJECT_ID)]
+    assert repository.records == {}
+
+
+def test_workspace_reset_requires_owner_role() -> None:
+    service = _service()
+    project_context = _context()
+    context = OrganizationAccessContext(
+        principal=project_context.principal,
+        organization=project_context.organization,
+        organization_membership=project_context.organization_membership,
+    )
+
+    with pytest.raises(AuthorizationForbiddenError):
+        asyncio.run(service.reset_organization_data(context))
+
+
+def test_workspace_owner_can_reset_all_projects_in_the_workspace() -> None:
+    storage = FakeStorageProvider()
+    repository = FakeProjectDocumentRepository()
+    service = _service(storage=storage, repository=repository)
+    project_context = _context()
+    context = OrganizationAccessContext(
+        principal=project_context.principal,
+        organization=project_context.organization,
+        organization_membership=replace(
+            project_context.organization_membership,
+            role=OrganizationMemberRole.OWNER.value,
+        ),
+    )
+
+    asyncio.run(service.reset_organization_data(context))
+
+    assert repository.reset_scopes == [(ORGANIZATION_ID, None)]
 
 
 def _service(

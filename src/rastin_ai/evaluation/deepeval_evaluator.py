@@ -1,9 +1,8 @@
-"""File guide.
+"""Connect DeepEval to the evaluation runner.
 
-- Use: Adapts canonical Rastin-AI evaluation cases to DeepEval.
-- Usage: Import DeepEvalEvaluator and build_deepeval_test_case.
-- Duties: Keeps DeepEval imports out of the core Rastin-AI runtime.
-- Depends on: Project evaluation models, thresholds, and settings.
+The runner passes shared test cases and score limits to this adapter. It makes
+DeepEval inputs, runs the requested checks, and returns the common result shape.
+DeepEval is loaded only when this adapter is used.
 """
 
 import json
@@ -75,6 +74,7 @@ class DeepEvalEvaluator:
         metrics: Sequence[str],
         thresholds: EvaluationThresholds,
     ) -> EvaluationRunResult:
+        """Score each case and return results in the common format."""
         normalized_metrics = _normalize_metrics(metrics)
         metric_factories = self._metric_factories or self._build_metric_factories()
 
@@ -119,6 +119,7 @@ class DeepEvalEvaluator:
             msg = "OPENAI_API_KEY must be set before running DeepEval evaluation."
             raise RuntimeError(msg)
 
+        # Load DeepEval only when this adapter is used, not during app startup.
         try:
             from deepeval.metrics import (
                 AnswerRelevancyMetric,
@@ -196,6 +197,7 @@ def _statement_extraction_prompt(actual_output: str) -> str:
 
 
 def build_deepeval_test_case(case: EvaluationCase) -> Any:
+    """Map one shared case into the fields DeepEval expects."""
     try:
         from deepeval.test_case import LLMTestCase
     except ImportError as exc:

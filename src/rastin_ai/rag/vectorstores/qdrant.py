@@ -1,11 +1,8 @@
-"""File guide.
+"""Store and search RAG chunks in Qdrant.
 
-- Use: Stores and searches RAG chunks in Qdrant.
-- Usage: Import QdrantVectorStore from rastin_ai.rag.vectorstores.qdrant.
-- Duties: Defines QdrantVectorStore and related helper logic.
-- Depends on: Project modules: rastin_ai.core.config,
-  rastin_ai.rag.exceptions, rastin_ai.rag.models, and
-  rastin_ai.rag.vectorstores.base.
+``DocumentIndexer`` writes chunks here, and the retriever searches them later.
+Each Qdrant point keeps the text and source details needed to rebuild a
+``RetrievedChunk``. Document services can also remove points by document ID.
 """
 
 import logging
@@ -135,6 +132,7 @@ class QdrantVectorStore:
             raise VectorStoreError(msg)
 
     def upsert(self, chunks: list[Chunk], embeddings: list[list[float]]) -> None:
+        """Save chunks and their vectors as Qdrant points."""
         if len(chunks) != len(embeddings):
             msg = (
                 "Cannot upsert chunks and embeddings with different lengths: "
@@ -193,6 +191,7 @@ class QdrantVectorStore:
         filters: MetadataFilter | None = None,
         score_threshold: float | None = None,
     ) -> list[RetrievedChunk]:
+        """Find matching points and return them in the RAG result shape."""
         if top_k <= 0:
             msg = "top_k must be greater than zero."
             raise VectorStoreError(msg)
@@ -246,6 +245,7 @@ class QdrantVectorStore:
         user_id: str | None = None,
         filters: MetadataFilter | None = None,
     ) -> None:
+        """Remove points by chunk ID or by a scoped document ID."""
         if not chunk_ids and document_id is None:
             msg = "delete requires chunk_ids, document_id, or both."
             raise VectorStoreError(msg)
@@ -343,6 +343,7 @@ class QdrantVectorStore:
         query_filter: Any,
         score_threshold: float | None,
     ) -> list[Any]:
+        # Support both Qdrant client search methods used by installed versions.
         if hasattr(self._client, "search"):
             return list(
                 self._client.search(
@@ -364,6 +365,7 @@ class QdrantVectorStore:
         return list(getattr(response, "points", response))
 
     def _build_filter(self, filters: MetadataFilter | None) -> Any:
+        """Turn app filters into Qdrant filters for top-level or nested fields."""
         if not filters:
             return None
 
@@ -408,6 +410,7 @@ class QdrantVectorStore:
         )
 
     def _payload_from_chunk(self, chunk: Chunk) -> dict[str, Any]:
+        """Keep scope fields easy to filter and full metadata easy to rebuild."""
         metadata = {**chunk.metadata, "token_count": chunk.token_count}
         return {
             PAYLOAD_CHUNK_ID: chunk.id,
@@ -434,6 +437,7 @@ class QdrantVectorStore:
 
     @staticmethod
     def _point_id(chunk_id: str) -> str:
+        """Turn app chunk IDs into repeatable UUIDs accepted by Qdrant."""
         return str(uuid.uuid5(uuid.NAMESPACE_URL, chunk_id))
 
     @staticmethod

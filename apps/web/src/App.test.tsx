@@ -129,6 +129,40 @@ describe("App", () => {
     expectNoLegacyRoutes(fetchMock);
   });
 
+  it("resets project data and clears the current chat in the UI", async () => {
+    const fetchMock = installFetch();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App />);
+
+    expect(await screen.findByText("Budget review is complete.")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Reset data"));
+    fireEvent.click(screen.getByRole("button", { name: "Reset project data" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/projects/${projectId}/data`,
+      expect.objectContaining({ method: "DELETE" })
+    ));
+    await waitFor(() => expect(screen.queryByText("Budget review is complete.")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Files · 0" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("rastin_ai.selectedSessionId")).toBeNull();
+  });
+
+  it("offers a separate workspace-wide reset action", async () => {
+    const fetchMock = installFetch();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App />);
+
+    await screen.findByText("Budget review is complete.");
+    fireEvent.click(screen.getByText("Reset data"));
+    fireEvent.click(screen.getByRole("button", { name: "Reset workspace data · owner only" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/organizations/${orgId}/data`,
+      expect.objectContaining({ method: "DELETE" })
+    ));
+    await waitFor(() => expect(screen.queryByText("Budget review is complete.")).not.toBeInTheDocument());
+  });
+
   it("creates an organization and handles an empty project list", async () => {
     const fetchMock = installFetch({ emptyOrganizations: true });
     render(<App />);
@@ -740,6 +774,10 @@ function installFetch({
       return jsonResponse({ ...organization, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "New Org", slug: "new-org" }, 201);
     }
 
+    if (path === `/api/v1/organizations/${orgId}/data` && method === "DELETE") {
+      return new Response(null, { status: 204 });
+    }
+
     if (path.endsWith("/projects") && method === "GET") {
       return jsonResponse({
         projects: emptyOrganizations ? [] : [viewer ? viewerProject : member ? {
@@ -775,6 +813,10 @@ function installFetch({
 
     if (path === `/api/v1/projects/${projectId}/library/documents` && method === "GET") {
       return jsonResponse({ documents: [libraryDocument] });
+    }
+
+    if (path === `/api/v1/projects/${projectId}/data` && method === "DELETE") {
+      return new Response(null, { status: 204 });
     }
 
     if (path === `/api/v1/projects/${projectId}/library/documents` && method === "POST") {

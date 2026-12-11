@@ -1,9 +1,8 @@
-"""File guide.
+"""Connect Ragas to the evaluation runner.
 
-- Use: Adapts canonical Rastin-AI evaluation cases to Ragas.
-- Usage: Import RagasEvaluator for RAG-oriented quality evaluation.
-- Duties: Keeps Ragas imports and result shapes isolated from core runtime code.
-- Depends on: Project evaluation models, thresholds, and settings.
+The runner passes shared test cases and score limits to this adapter. It gives
+Ragas the question, answer, and retrieved text, then returns the common result
+shape. Ragas and its clients are loaded only when this adapter is used.
 """
 
 from collections.abc import Callable, Sequence
@@ -91,6 +90,7 @@ class RagasEvaluator:
         metrics: Sequence[str],
         thresholds: EvaluationThresholds,
     ) -> EvaluationRunResult:
+        """Score each case and return results in the common format."""
         normalized_metrics = _normalize_metrics(metrics)
         metric_factories = self._metric_factories or self._build_metric_factories()
 
@@ -130,6 +130,7 @@ class RagasEvaluator:
         if self._llm is None or self._embeddings is None:
             self._llm, self._embeddings = self._build_ragas_clients()
 
+        # Import Ragas here so the main app does not need the evaluation package.
         try:
             from ragas.metrics.collections import (
                 AnswerRelevancy,
@@ -152,6 +153,7 @@ class RagasEvaluator:
         }
 
     def _build_ragas_clients(self) -> tuple[Any, Any]:
+        """Build the OpenAI-backed model and embeddings used by Ragas."""
         if not self._config.api_key:
             msg = "OPENAI_API_KEY must be set before running Ragas evaluation."
             raise RuntimeError(msg)
